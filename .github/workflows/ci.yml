@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          files = sorted(Path('.').rglob('SKILL.md'))
+          if not files:
+              print('SKILL.md not found', file=sys.stderr)
+              raise SystemExit(1)
+
+          bad = []
+          for path in files:
+              text = path.read_text(encoding='utf-8', errors='ignore')
+              m = re.match(r'^---\n(.*?)\n---\n', text, re.S)
+              if not m:
+                  bad.append(f'{path}: missing YAML frontmatter')
+                  continue
+              fm = m.group(1)
+              if not re.search(r'(?m)^name:\s*\S+', fm):
+                  bad.append(f'{path}: missing name')
+              if not re.search(r'(?m)^description:\s*.+', fm):
+                  bad.append(f'{path}: missing description')
+
+          if bad:
+              print('\n'.join(bad), file=sys.stderr)
+              raise SystemExit(1)
+
+          print(f'validated {len(files)} skill file(s)')
+          PY
+
+      - name: Bash syntax check
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            bash -n "$file"
+          done < <(find . -path './.git' -prune -o -type f -name '*.sh' -print0)
